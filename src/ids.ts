@@ -1,3 +1,5 @@
+export type ClipRange = { startMs: number; endMs: number };
+
 // The wire format for every id we hand to (and take back from) Sonos.
 //
 // These strings live forever in users' favorites and queues, so the formatting
@@ -21,7 +23,7 @@ export type SonosId =
       sourceId: string;
       trackId: string;
     }
-  | { kind: 'uuidTrack'; trackId: string }
+  | { kind: 'uuidTrack'; trackId: string; clip?: ClipRange }
   | { kind: 'venues'; slug: string }
   | { kind: 'venue'; slug: string; venueUuid: string }
   | { kind: 'songs'; slug: string }
@@ -45,8 +47,14 @@ const validYear = (s: string) => SAFE_YEAR.test(s);
 const validId = (s: string) => SAFE_ID.test(s);
 const validUuid = (s: string) => SAFE_UUID.test(s);
 
-export const isUuidTrackRequest = (id: string | undefined): id is 'TrackU' | `TrackU:${string}` =>
-  id === 'TrackU' || id?.startsWith('TrackU:') === true;
+// A ClipV1 ID always contains two canonical, nonnegative Int32 bounds.
+const clipMillis = (value: string) =>
+  /^(0|[1-9][0-9]{0,9})$/.test(value) && Number(value) <= 2147483647;
+
+export const isUuidTrackRequest = (
+  id: string | undefined
+): id is 'TrackU' | 'ClipV1' | `TrackU:${string}` | `ClipV1:${string}` =>
+  !!id && /^(TrackU|ClipV1)(:|$)/.test(id);
 
 // Ids arrive straight off the SOAP wire, so they may well be missing entirely.
 export const parseId = (raw: string | undefined): SonosId | null => {
@@ -98,6 +106,21 @@ export const parseId = (raw: string | undefined): SonosId | null => {
       )
         return null;
       return { kind: 'track', slug, year, date, sourceId, trackId };
+    }
+    case 'ClipV1': {
+      const [trackId, start, end] = rest;
+      if (
+        rest.length !== 3 ||
+        !TRACK_TYPE_ID.test(trackId) ||
+        !clipMillis(start) ||
+        !clipMillis(end)
+      )
+        return null;
+      const startMs = Number(start);
+      const endMs = Number(end);
+      // Match the playlist minimum for bounded ranges.
+      if (endMs - startMs < 5000) return null;
+      return { kind: 'uuidTrack', trackId, clip: { startMs, endMs } };
     }
     case 'TrackU': {
       const [trackId] = rest;
@@ -152,6 +175,7 @@ export const formatId = (id: SonosId): string => {
     case 'track':
       return `Track:${id.slug}:${id.year}:${id.date}:${id.sourceId}:${id.trackId}`;
     case 'uuidTrack':
+      if (id.clip) return `ClipV1:${id.trackId}:${id.clip.startMs}:${id.clip.endMs}`;
       return `TrackU:${id.trackId}`;
     case 'venues':
       return `Venues:${id.slug}`;

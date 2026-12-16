@@ -229,3 +229,51 @@ test('a catalog outage returns a service fault instead of a missing track', asyn
     assertFault(await call(verb, uuidId), 'Server.ServiceUnavailable');
   }
 });
+
+test('a clip keeps its ID, reports its own duration and resolves to a stable MP3 URL on either service', async () => {
+  routes.set(trackPath, { ...track, flac_url: 'https://archive.org/download/tape/song.flac' });
+  const id = `ClipV1:${trackId}:60000:180001`;
+  const path = '/clips/v1/archive.org/download/tape/Minglewood%20Blues.mp3/60000-180001.mp3';
+  for (const format of ['mp3', 'flac']) {
+    const basic = await result('getMediaMetadata', id, { format });
+    const extended = await result('getExtendedMetadata', id, { format });
+    for (const item of [basic, extended.mediaMetadata]) {
+      assert.partialDeepStrictEqual(item, {
+        id,
+        mimeType: 'audio/mp3',
+        trackMetadata: { duration: 121, canPlay: true },
+      });
+    }
+    assert.equal(
+      await result('getMediaURI', id, { format }),
+      `https://audio-bare.relisten.net${path}`
+    );
+  }
+});
+
+test('clips preserve Phish and local recording paths without adding a second host', async () => {
+  for (const [url, path] of [
+    ['https://phish.in/blob/tape.mp3', 'phish.in/blob/tape.mp3'],
+    ['https://audio.relisten.net/trey/live tape.mp3', 'trey/live%20tape.mp3'],
+  ]) {
+    routes.set(trackPath, { ...track, mp3_url: url });
+    assert.equal(
+      await result('getMediaURI', `ClipV1:${trackId}:0:5000`),
+      `https://audio-bare.relisten.net/clips/v1/${path}/0-5000.mp3`
+    );
+  }
+});
+
+test('a bad clip never falls back to the full recording', async () => {
+  for (const bounds of ['00:60000', '0:4999', '-1:7000', '5000:5000', '0:381001', '1:2:3']) {
+    assertFault(await call('getMediaURI', `ClipV1:${trackId}:${bounds}`), 'Client.ItemNotFound');
+  }
+  for (const mp3_url of [
+    'https://other.example/song.mp3',
+    'not a URL',
+    'https://audio.relisten.net/TREY/song.mp3',
+  ]) {
+    routes.set(trackPath, { ...track, mp3_url });
+    assertFault(await call('getMediaURI', `ClipV1:${trackId}:0:5000`), 'Client.ItemNotFound');
+  }
+});
