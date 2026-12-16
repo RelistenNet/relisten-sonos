@@ -2,10 +2,14 @@ import { parseId } from '../ids.js';
 import { getV4Artist, getV4Source, getV4Track } from '../relisten/api.js';
 import { audioUrlForTrack, proxyStreamUrl } from '../relisten/tracks.js';
 import type { V4Track } from '../relisten/types.js';
+import { clipUrl } from './clip.js';
 import { trackMetadata } from './presenters.js';
 import { SmapiFault } from './respond.js';
 
-const resolveUuidTrack = async <T>(id: string, resolve: (track: V4Track) => Promise<T>) => {
+const resolveUuidTrack = async <T>(
+  id: string,
+  resolve: (track: V4Track, clipUri?: string) => Promise<T>
+) => {
   const parsed = parseId(id);
   if (parsed?.kind !== 'uuidTrack') {
     throw new SmapiFault('Client.ItemNotFound', 'Invalid track ID.');
@@ -13,7 +17,10 @@ const resolveUuidTrack = async <T>(id: string, resolve: (track: V4Track) => Prom
   try {
     const track = await getV4Track(parsed.trackId);
     if (!track) throw new SmapiFault('Client.ItemNotFound', 'Track does not exist.');
-    return await resolve(track);
+    if (!parsed.clip) return await resolve(track);
+    const uri = clipUrl(parsed.clip, track);
+    const duration = Math.ceil((parsed.clip.endMs - parsed.clip.startMs) / 1000);
+    return await resolve({ ...track, duration, flac_url: null }, uri);
   } catch (error) {
     if (error instanceof SmapiFault) throw error;
     throw new SmapiFault('Server.ServiceUnavailable', 'Relisten catalog is unavailable.', {
@@ -23,7 +30,8 @@ const resolveUuidTrack = async <T>(id: string, resolve: (track: V4Track) => Prom
 };
 
 export const uuidTrackStream = (id: string, format: string) =>
-  resolveUuidTrack(id, async (track) => {
+  resolveUuidTrack(id, async (track, clipUri) => {
+    if (clipUri) return clipUri;
     const url = audioUrlForTrack(track, format);
     if (!url) throw new SmapiFault('Client.ItemNotFound', 'Track has no audio in this format.');
 
