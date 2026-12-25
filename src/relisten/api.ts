@@ -29,20 +29,27 @@ const readJson = <T>(res: Response, url: string): Promise<T> => {
   return res.json() as Promise<T>;
 };
 
-const getJson = async <T>(url: string): Promise<T> => readJson<T>(await fetch(url), url);
+const getJson = async <T>(url: string, init?: RequestInit): Promise<T> =>
+  readJson<T>(await fetch(url, init), url);
+
+const clientKey = process.env.RELISTEN_CLIENT_KEY;
+const v4Request: RequestInit = {
+  headers: clientKey ? { 'X-Relisten-Client-Key': clientKey } : undefined,
+  redirect: 'error',
+};
 
 export const getV4Track = async (trackId: string): Promise<V4Track | undefined> => {
   const url = `${API_V4_ROOT}/source-tracks/${trackId}`;
-  const res = await fetch(url);
+  const res = await fetch(url, v4Request);
   if (res.status === 404) return undefined;
   return readJson<V4Track>(res, url);
 };
 
 export const getV4Artist = (artistId: string) =>
-  getJson<Artist>(`${API_V4_ROOT}/artists/${artistId}`);
+  getJson<Artist>(`${API_V4_ROOT}/artists/${artistId}`, v4Request);
 
 export const getV4Source = (sourceId: string) =>
-  getJson<V4Source>(`${API_V4_ROOT}/sources/${sourceId}`);
+  getJson<V4Source>(`${API_V4_ROOT}/sources/${sourceId}`, v4Request);
 
 export const getArtists = () => getJson<Artist[]>(`${API_V2_ROOT}/artists`);
 
