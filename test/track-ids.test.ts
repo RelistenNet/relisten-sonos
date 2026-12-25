@@ -33,6 +33,11 @@ const routes = new Map<string, object | number>();
 const authorizationHeaders: (string | undefined)[] = [];
 const catalogServer = createServer((req, res) => {
   authorizationHeaders.push(req.headers.authorization);
+  const expectedKey = req.url?.startsWith('/api/v4/') ? 'sonos-test' : undefined;
+  if (req.headers['x-relisten-client-key'] !== expectedKey) {
+    res.writeHead(401).end();
+    return;
+  }
   const result = routes.get(req.url ?? '') ?? 500;
   if (typeof result === 'number') {
     res.writeHead(result).end();
@@ -51,6 +56,7 @@ const bind = (server: Server) =>
 
 before(async () => {
   process.env.RELISTEN_API_BASE_URL = await bind(catalogServer);
+  process.env.RELISTEN_CLIENT_KEY = 'sonos-test';
   const { default: buildServices } = await import('../src/smapi/services.js');
   soapOrigin = await bind(soapServer);
   const wsdl = readFileSync(new URL('../Sonos.wsdl', import.meta.url), 'utf8');

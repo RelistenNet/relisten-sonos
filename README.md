@@ -17,6 +17,14 @@ $ node server.js
 ```
 
 
+## Catalog client key
+
+Set `RELISTEN_CLIENT_KEY` at runtime to the Sonos adapter key issued for the catalog
+at `RELISTEN_API_BASE_URL` (or `RELISTEN_API_URL`, defaulting to `https://api.relisten.net`).
+The adapter sends it on v4 track, artist and source requests. Leaving it unset keeps
+requests keyless during rollout. Before enforcement, play a playlist track and verify
+the adapter’s fingerprint in the catalog origin logs.
+
 ## Sonos Setup
 
 https://gist.github.com/switz/02cc1f865356bdbba5f5213dab38cc63
